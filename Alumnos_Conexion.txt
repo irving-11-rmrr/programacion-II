@@ -1,0 +1,293 @@
+Imports System.Data
+Imports MySql.Data.MySqlClient
+Imports MySqlConnector
+
+Public Class Form1
+
+    ' Datos para conectar a MySQL
+    Private ReadOnly cadenaConexion As String =
+        "Server=localhost;" &
+        "Port=3306;" &
+        "Database=escuela;" &
+        "Uid=root;" &
+        "Pwd=369terry;"
+
+    ' Boton de prueba de conexion
+    Private Sub btnConexion_Click(
+        sender As Object,
+        e As EventArgs
+    ) Handles btnconexion.Click
+        Try
+            Using conexion As New MySqlConnection(cadenaConexion)
+                ' Abre la base de datos y confirma
+                conexion.Open()
+                MessageBox.Show(
+                    "Conexion exitosa con MySQL.",
+                    "Conexion",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information
+                )
+            End Using
+        Catch ex As Exception
+            MessageBox.Show("Error de conexion: " & ex.Message)
+        End Try
+    End Sub
+
+    ' Boton para cargar los registros
+    Private Sub btnLeer_Click(
+        sender As Object,
+        e As EventArgs
+    ) Handles btnleer.Click
+        Try
+            LeerAlumnos()
+        Catch ex As Exception
+            MessageBox.Show("Error al leer: " & ex.Message)
+        End Try
+    End Sub
+
+    ' Boton para guardar un nuevo alumno
+    Private Sub btnAgregar_Click(
+        sender As Object,
+        e As EventArgs
+    ) Handles btnagregar.Click
+        ' Verifica que no haya campos vacios
+        If String.IsNullOrWhiteSpace(txtnombre.Text) OrElse
+           String.IsNullOrWhiteSpace(txtapellido.Text) Then
+
+            MessageBox.Show("Ingresa nombre y apellido.")
+            Exit Sub
+        End If
+
+        Try
+            Using conexion As New MySqlConnection(cadenaConexion)
+                ' Consulta para insertar el registro
+                Dim consulta As String =
+                    "INSERT INTO alumnos (Nombre, Apellido_p) " &
+                    "VALUES (@Nombre, @Apellido)"
+
+                Using comando As New MySqlCommand(consulta, conexion)
+                    ' Pasa los datos de las cajas de texto a parametros
+                    comando.Parameters.AddWithValue("@Nombre", txtnombre.Text.Trim())
+                    comando.Parameters.AddWithValue("@Apellido", txtapellido.Text.Trim())
+
+                    conexion.Open()
+                    comando.ExecuteNonQuery()
+                End Using
+            End Using
+
+            MessageBox.Show("Alumno agregado correctamente.")
+            LeerAlumnos()
+            LimpiarCampos()
+
+        Catch ex As Exception
+            MessageBox.Show("Error al agregar: " & ex.Message)
+        End Try
+    End Sub
+
+    ' Boton para modificar un alumno existente
+    Private Sub btnActualizar_Click(
+        sender As Object,
+        e As EventArgs
+    ) Handles btnactualizar.Click
+        Dim id As Integer
+        ' Valida que el ID sea numero y los textos tengan datos
+        If Not Integer.TryParse(txtid.Text, id) OrElse
+           String.IsNullOrWhiteSpace(txtnombre.Text) OrElse
+           String.IsNullOrWhiteSpace(txtapellido.Text) Then
+
+            MessageBox.Show("Selecciona un alumno y completa los campos.")
+            Exit Sub
+        End If
+
+        Try
+            Using conexion As New MySqlConnection(cadenaConexion)
+                Dim consulta As String =
+                    "UPDATE alumnos SET Nombre = @Nombre, " &
+                    "Apellido_p = @Apellido " &
+                    "WHERE id_alumno = @Id"
+
+                Using comando As New MySqlCommand(consulta, conexion)
+                    comando.Parameters.AddWithValue("@Id", id)
+                    comando.Parameters.AddWithValue("@Nombre", txtnombre.Text.Trim())
+                    comando.Parameters.AddWithValue("@Apellido", txtapellido.Text.Trim())
+
+                    conexion.Open()
+                    ' Guarda cuantas filas se modificaron
+                    Dim filas As Integer = comando.ExecuteNonQuery()
+
+                    If filas > 0 Then
+                        MessageBox.Show("Alumno actualizado correctamente.")
+                    Else
+                        MessageBox.Show("No se encontro el alumno.")
+                    End If
+                End Using
+            End Using
+
+            LeerAlumnos()
+            LimpiarCampos()
+
+        Catch ex As Exception
+            MessageBox.Show("Error al actualizar: " & ex.Message)
+        End Try
+    End Sub
+
+    ' Boton para borrar un alumno
+    Private Sub btnEliminar_Click(
+        sender As Object,
+        e As EventArgs
+    ) Handles btneliminar.Click
+
+        Dim id As Integer
+        ' Revisa que el ID sea valido antes de borrar
+        If Not Integer.TryParse(txtid.Text, id) Then
+            MessageBox.Show("Selecciona un ID valido.")
+            Exit Sub
+        End If
+
+        ' Pide confirmacion al usuario
+        Dim respuesta As DialogResult =
+            MessageBox.Show(
+                "¿Deseas eliminar este alumno?",
+                "Confirmar eliminacion",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question
+            )
+
+        If respuesta <> DialogResult.Yes Then Exit Sub
+
+        Try
+            Using conexion As New MySqlConnection(cadenaConexion)
+                Dim consulta As String =
+                    "DELETE FROM alumnos WHERE id_alumno = @Id"
+
+                Using comando As New MySqlCommand(consulta, conexion)
+                    comando.Parameters.AddWithValue("@Id", id)
+
+                    conexion.Open()
+                    Dim filas As Integer = comando.ExecuteNonQuery()
+
+                    If filas > 0 Then
+                        MessageBox.Show("Alumno eliminado correctamente.")
+                    Else
+                        MessageBox.Show("No existe ese alumno.")
+                    End If
+                End Using
+            End Using
+
+            LeerAlumnos()
+            LimpiarCampos()
+
+        Catch ex As Exception
+            MessageBox.Show("Error al eliminar: " & ex.Message)
+        End Try
+    End Sub
+
+    ' Carga todos los alumnos en la tabla visual
+    Private Sub LeerAlumnos()
+        Using conexion As New MySqlConnection(cadenaConexion)
+            Dim consulta As String =
+                "SELECT id_alumno, Nombre, Apellido_p " &
+                "FROM alumnos ORDER BY id_alumno"
+
+            Using adaptador As New MySqlDataAdapter(consulta, conexion)
+                Dim tabla As New DataTable()
+                adaptador.Fill(tabla)
+                dgvAlumnos.DataSource = tabla
+            End Using
+        End Using
+    End Sub
+
+    ' Vacia las cajas de texto
+    Private Sub LimpiarCampos()
+        txtid.Clear()
+        txtnombre.Clear()
+        txtapellido.Clear()
+        txtid.Focus()
+    End Sub
+
+    ' Pasa los datos de la fila seleccionada a los TextBox
+    Private Sub dgvAlumnos_CellClick(
+        sender As Object,
+        e As DataGridViewCellEventArgs
+    )
+        If e.RowIndex < 0 Then Exit Sub
+
+        Dim fila = dgvAlumnos.Rows(e.RowIndex)
+        If fila.IsNewRow Then Exit Sub
+
+        txtid.Text = Convert.ToString(fila.Cells("id_alumno").Value)
+        txtnombre.Text = Convert.ToString(fila.Cells("Nombre").Value)
+        txtapellido.Text = Convert.ToString(fila.Cells("Apellido_p").Value)
+    End Sub
+
+    ' Carga los datos al abrir la ventana
+    Private Sub Form1_Load(
+        sender As Object,
+        e As EventArgs
+    ) Handles MyBase.Load
+        Try
+            LeerAlumnos()
+        Catch ex As Exception
+            MessageBox.Show("Error al cargar alumnos: " & ex.Message)
+        End Try
+    End Sub
+
+    ' Busca un alumno especifico usando su ID
+    Private Sub btnBuscar_Click(
+        sender As Object,
+        e As EventArgs
+    ) Handles btnBuscar.Click
+
+        Dim id As Integer
+
+        If Not Integer.TryParse(txtid.Text, id) Then
+            MessageBox.Show("Ingresa un ID numerico valido.")
+            txtid.Focus()
+            Exit Sub
+        End If
+
+        Try
+            Using conexion As New MySqlConnection(cadenaConexion)
+                Dim consulta As String =
+                    "SELECT id_alumno, Nombre, Apellido_p " &
+                    "FROM alumnos WHERE id_alumno = @Id"
+
+                Using comando As New MySqlCommand(consulta, conexion)
+                    comando.Parameters.AddWithValue("@Id", id)
+
+                    Using adaptador As New MySqlDataAdapter(comando)
+                        Dim tabla As New DataTable()
+                        adaptador.Fill(tabla)
+
+                        ' Si encontro resultados, los muestra en pantalla
+                        If tabla.Rows.Count > 0 Then
+                            txtid.Text = tabla.Rows(0)("id_alumno").ToString()
+                            txtnombre.Text = tabla.Rows(0)("Nombre").ToString()
+                            txtapellido.Text = tabla.Rows(0)("Apellido_p").ToString()
+
+                            dgvAlumnos.DataSource = tabla
+                            MessageBox.Show("Alumno encontrado correctamente.")
+                        Else
+                            MessageBox.Show("No existe un alumno con ese ID.")
+                            txtnombre.Clear()
+                            txtapellido.Clear()
+                        End If
+                    End Using
+                End Using
+            End Using
+        Catch ex As Exception
+            MessageBox.Show("Error al buscar alumno: " & ex.Message)
+        End Try
+    End Sub
+
+    ' Navegacion del menu superior
+    Private Sub CarreraToolStripMenuItem_Click(sender As Object, e As EventArgs) Handles CarreraToolStripMenuItem.Click
+        Form2.Show()
+        Me.Hide()
+    End Sub
+
+    Private Sub ReporteToolStripMenuItem_Click(sender As Object, e As EventArgs) Handles ReporteToolStripMenuItem.Click
+        Form3.Show()
+        Me.Hide()
+    End Sub
+End Class

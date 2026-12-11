@@ -1,0 +1,280 @@
+Imports System.Data
+Imports System.Drawing
+Imports System.Drawing.Printing
+Imports System.Windows.Forms.DataVisualization.Charting
+Imports Microsoft.SqlServer
+Imports MySql.Data.MySqlClient
+Imports MySqlConnector
+
+Public Class Form3
+
+    ' Cadena de conexion a MySQL
+    Private ReadOnly cadenaConexion As String =
+        "Server=localhost;" &
+        "Port=3306;" &
+        "Database=escuela;" &
+        "Uid=root;" &
+        "Pwd=369terry;"
+
+    ' Objeto para manejar la impresion
+    Private WithEvents documento As New Printing.PrintDocument()
+
+    ' Configuracion inicial de fechas y tabla al abrir
+    Private Sub Form3_Load(
+        sender As Object,
+        e As EventArgs
+    ) Handles MyBase.Load
+
+        dtpinicio.Value = New Date(Date.Today.Year, 1, 1)
+        dtpfin.Value = Date.Today
+
+        dgvReporte.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill
+        dgvReporte.ReadOnly = True
+        dgvReporte.AllowUserToAddRows = False
+        dgvReporte.SelectionMode = DataGridViewSelectionMode.FullRowSelect
+    End Sub
+
+    ' Consulta los datos por rango de fechas y arma el reporte
+    Private Sub btnGenerar_Click(
+        sender As Object,
+        e As EventArgs
+    ) Handles btngenerar.Click
+
+        ' Valida que el rango de fechas sea logico
+        If dtpinicio.Value.Date > dtpfin.Value.Date Then
+            MessageBox.Show("La fecha inicial no puede ser mayor que la fecha final.")
+            Exit Sub
+        End If
+
+        Try
+            Using conexion As New MySqlConnection(cadenaConexion)
+                ' Consulta agrupada por carrera contando activos e inactivos
+                Dim consulta =
+                    "SELECT " &
+                    "c.id_carrera, " &
+                    "c.Nombre AS Carrera, " &
+                    "SUM(CASE WHEN a.Estado = 'Activo' THEN 1 ELSE 0 END) AS Activos, " &
+                    "SUM(CASE WHEN a.Estado = 'Inactivo' THEN 1 ELSE 0 END) AS Inactivos, " &
+                    "COUNT(a.id_alumno) AS Total " &
+                    "FROM carrera c " &
+                    "LEFT JOIN alumnos a " &
+                    "ON c.id_carrera = a.id_carrera " &
+                    "AND a.Fecha_inscripcion >= @Inicio " &
+                    "AND a.Fecha_inscripcion < DATE_ADD(@Fin, INTERVAL 1 DAY) " &
+                    "GROUP BY c.id_carrera, c.Nombre " &
+                    "ORDER BY c.id_carrera"
+
+                Using adaptador As New MySqlDataAdapter(consulta, conexion)
+                    adaptador.SelectCommand.Parameters.AddWithValue("@Inicio", dtpinicio.Value.Date)
+                    adaptador.SelectCommand.Parameters.AddWithValue("@Fin", dtpfin.Value.Date)
+
+                    Dim tabla As New DataTable
+                    adaptador.Fill(tabla)
+
+                    dgvReporte.DataSource = tabla
+
+                    ' Suma los totales generales de la tabla
+                    Dim total = 0
+                    Dim activos = 0
+                    Dim inactivos = 0
+
+                    For Each fila As DataRow In tabla.Rows
+                        total += Convert.ToInt32(fila("Total"))
+                        activos += Convert.ToInt32(fila("Activos"))
+                        inactivos += Convert.ToInt32(fila("Inactivos"))
+                    Next
+
+                    ' Actualiza las etiquetas con los resultados
+                    lblTotal.Text = "Total de alumnos: " & total
+                    lblActivos.Text = "Activos: " & activos
+                    lblInactivos.Text = "Inactivos: " & inactivos
+
+                    Dim porcentaje As Double = 0
+                    If total > 0 Then
+                        porcentaje = activos * 100.0 / total
+                    End If
+
+                    lblPorcentaje.Text = "Porcentaje de activos: " & porcentaje.ToString("0.00") & "%"
+
+                    ' Dibuja las dos graficas
+                    GenerarGraficaCarreras(tabla)
+                    GenerarGraficaEstado(activos, inactivos)
+
+                    MessageBox.Show("Reporte académico generado correctamente.")
+                End Using
+            End Using
+
+        Catch ex As Exception
+            MessageBox.Show("Error al generar el reporte: " & ex.Message)
+        End Try
+    End Sub
+
+    ' Dibuja la grafica de barras comparando carreras
+    Private Sub GenerarGraficaCarreras(tabla As DataTable)
+        chartCarreras.Series.Clear()
+        chartCarreras.ChartAreas.Clear()
+        chartCarreras.Legends.Clear()
+
+        ' Configuracion de ejes
+        Dim area As New ChartArea("AreaCarreras")
+        area.AxisX.Title = "Carreras"
+        area.AxisX.Interval = 1
+        area.AxisX.LabelStyle.Angle = -45
+        area.AxisX.IsLabelAutoFit = True
+
+        area.AxisY.Title = "Cantidad de alumnos"
+        area.AxisY.Minimum = 0
+        area.AxisY.Interval = 2
+
+        chartCarreras.ChartAreas.Add(area)
+        chartCarreras.Legends.Add(New Legend("Leyenda"))
+
+        ' Configuracion de serie Activos
+        Dim serieActivos As New Series("Activos")
+        serieActivos.ChartType = SeriesChartType.Column
+        serieActivos.Color = Color.FromArgb(20, 38, 105)
+        serieActivos.IsValueShownAsLabel = True
+        serieActivos.IsXValueIndexed = True
+        serieActivos.Legend = "Leyenda"
+
+        ' Configuracion de serie Inactivos
+        Dim serieInactivos As New Series("Inactivos")
+        serieInactivos.ChartType = SeriesChartType.Column
+        serieInactivos.Color = Color.FromArgb(125, 135, 165)
+        serieInactivos.IsValueShownAsLabel = True
+        serieInactivos.IsXValueIndexed = True
+        serieInactivos.Legend = "Leyenda"
+
+        ' Llena los puntos de cada barra por carrera
+        For Each fila As DataRow In tabla.Rows
+            Dim carrera As String = fila("Carrera").ToString()
+            Dim activos As Integer = Convert.ToInt32(fila("Activos"))
+            Dim inactivos As Integer = Convert.ToInt32(fila("Inactivos"))
+
+            Dim puntoActivo As Integer = serieActivos.Points.AddY(activos)
+            serieActivos.Points(puntoActivo).AxisLabel = carrera
+
+            Dim puntoInactivo As Integer = serieInactivos.Points.AddY(inactivos)
+            serieInactivos.Points(puntoInactivo).AxisLabel = carrera
+        Next
+
+        chartCarreras.Series.Add(serieActivos)
+        chartCarreras.Series.Add(serieInactivos)
+    End Sub
+
+    ' Dibuja la grafica de dona para el estado general
+    Private Sub GenerarGraficaEstado(activos As Integer, inactivos As Integer)
+        chartEstado.Series.Clear()
+        chartEstado.ChartAreas.Clear()
+        chartEstado.Legends.Clear()
+
+        chartEstado.ChartAreas.Add(New ChartArea("AreaEstado"))
+
+        Dim serie As New Series("Estado")
+        serie.ChartType = SeriesChartType.Doughnut
+        serie.IsValueShownAsLabel = True
+
+        serie.Points.AddXY("Activos", activos)
+        serie.Points.AddXY("Inactivos", inactivos)
+
+        serie.Points(0).Color = Color.FromArgb(20, 38, 105)
+        serie.Points(1).Color = Color.FromArgb(125, 135, 165)
+
+        serie.Points(0).Label = "Activos: " & activos
+        serie.Points(1).Label = "Inactivos: " & inactivos
+
+        chartEstado.Series.Add(serie)
+        chartEstado.Legends.Add(New Legend("Leyenda"))
+    End Sub
+
+    ' Restablece la pantalla del reporte
+    Private Sub btnLimpiar_Click(
+        sender As Object,
+        e As EventArgs
+    ) Handles btnlimpiar.Click
+
+        dgvReporte.DataSource = Nothing
+        chartCarreras.Series.Clear()
+        chartEstado.Series.Clear()
+
+        lblTotal.Text = "Total de alumnos: 0"
+        lblActivos.Text = "Activos: 0"
+        lblInactivos.Text = "Inactivos: 0"
+        lblPorcentaje.Text = "Porcentaje de activos: 0%"
+    End Sub
+
+    ' Abre el cuadro de dialogo para imprimir o guardar en PDF
+    Private Sub btnPDF_Click(
+        sender As Object,
+        e As EventArgs
+    ) Handles btnPDF.Click
+
+        If dgvReporte.Rows.Count = 0 Then
+            MessageBox.Show("Primero debes generar el reporte.")
+            Exit Sub
+        End If
+
+        documento.DefaultPageSettings.Landscape = True
+
+        Using dialogo As New PrintDialog
+            dialogo.Document = documento
+            dialogo.UseEXDialog = True
+
+            If dialogo.ShowDialog = DialogResult.OK Then
+                documento.Print()
+            End If
+        End Using
+    End Sub
+
+    ' Captura el formulario como imagen y lo ajusta a la hoja
+    Private Sub documento_PrintPage(
+        sender As Object,
+        e As Printing.PrintPageEventArgs
+    ) Handles documento.PrintPage
+
+        Using imagen As New Bitmap(Me.Width, Me.Height)
+            Me.DrawToBitmap(imagen, New Rectangle(0, 0, Me.Width, Me.Height))
+
+            Dim area As Rectangle = e.MarginBounds
+            Dim escala As Double = Math.Min(
+                area.Width / CDbl(imagen.Width),
+                area.Height / CDbl(imagen.Height)
+            )
+
+            Dim ancho As Integer = CInt(imagen.Width * escala)
+            Dim alto As Integer = CInt(imagen.Height * escala)
+
+            Dim destino As New Rectangle(
+                area.Left + (area.Width - ancho) \ 2,
+                area.Top + (area.Height - alto) \ 2,
+                ancho,
+                alto
+            )
+
+            e.Graphics.DrawImage(imagen, destino)
+        End Using
+
+        e.HasMorePages = False
+    End Sub
+
+    ' Navegacion entre formularios
+    Private Sub AlumnoToolStripMenuItem_Click(sender As Object, e As EventArgs) Handles AlumnoToolStripMenuItem.Click
+        Form1.Show()
+        Me.Hide()
+    End Sub
+
+    Private Sub CarreraToolStripMenuItem_Click(sender As Object, e As EventArgs) Handles CarreraToolStripMenuItem.Click
+        Form2.Show()
+        Me.Hide()
+    End Sub
+
+    Private Sub AlumnosToolStripMenuItem1_Click(sender As Object, e As EventArgs)
+        Form1.Show()
+        Hide()
+    End Sub
+
+    Private Sub CarreraToolStripMenuItem1_Click(sender As Object, e As EventArgs)
+        Form2.Show()
+        Hide()
+    End Sub
+End Class
